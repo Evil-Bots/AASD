@@ -1,0 +1,2 @@
+spade
+google-genai
