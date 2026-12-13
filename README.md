@@ -17,7 +17,7 @@ python main.py <pdf_path>
 Gdzie zdobyć klucz do API Gemini: https://aistudio.google.com/api-keys
 
 
-OLLALAMA
+OLLAMA
 ```bash
 winget install Ollama.Ollama
 ```
