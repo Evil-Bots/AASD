@@ -91,9 +91,10 @@ class GeminiLLMProvider(BaseLLMProvider):
 
 
 class OllamaLLMProvider(BaseLLMProvider):
-    def __init__(self, base_url: str, model_name: str):
+    def __init__(self, base_url: str, model_name: str, num_ctx: int):
         self.base_url = base_url.rstrip("/")
         self.model_name = model_name
+        self.num_ctx = num_ctx
 
     def _attach_pdfs_to_prompt(self, user_prompt: str, pdf_paths: list[str]) -> dict[str, Any]:
         """Technical adapter: converts PDFs into text and page images (OCR) for the Ollama API."""
@@ -138,7 +139,7 @@ class OllamaLLMProvider(BaseLLMProvider):
             "keep_alive": "15m",
             "options": {
                 "temperature": temperature,
-                "num_ctx": 4096,
+                "num_ctx": self.num_ctx,
             },
         }
         if response_schema is not None:
@@ -170,7 +171,7 @@ class OllamaLLMProvider(BaseLLMProvider):
             self._call_ollama_sync,
             messages,
             response_schema,
-            temperature,
+            temperature
         )
 
 
@@ -179,5 +180,5 @@ def get_llm_provider() -> BaseLLMProvider:
     if provider == "gemini":
         return GeminiLLMProvider(api_key=config.GEMINI_API_KEY, model_name=config.GEMINI_MODEL)
     elif provider == "ollama":
-        return OllamaLLMProvider(base_url=config.OLLAMA_BASE_URL, model_name=config.OLLAMA_MODEL)
+        return OllamaLLMProvider(base_url=config.OLLAMA_BASE_URL, model_name=config.OLLAMA_MODEL, num_ctx=config.OLLAMA_NUM_CTX)
     raise ValueError(f"Unsupported LLM provider: {provider}")
