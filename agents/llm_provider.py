@@ -96,35 +96,60 @@ class OllamaLLMProvider(BaseLLMProvider):
         self.model_name = model_name
         self.num_ctx = num_ctx
 
-    def _attach_pdfs_to_prompt(self, user_prompt: str, pdf_paths: list[str]) -> dict[str, Any]:
-        """Technical adapter: converts PDFs into text and page images (OCR) for the Ollama API."""
+    def _ocr_page_sync(self, client: httpx.Client, img_b64: str) -> str:
+        """Performs pure verbatim OCR on a single rendered PDF page without JSON schema constraints."""
+        payload: dict[str, Any] = {
+            "model": self.model_name,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": (
+                        "Transcribe ALL text visible on this document page verbatim in its original language. "
+                        "Include every question number, point value (e.g. [2 pkt], (1.5p)), question text, "
+                        "answer options (A, B, C, D), and answer. Do not skip or summarize anything."
+                    ),
+                    "images": [img_b64],
+                }
+            ],
+            "stream": False,
+            "keep_alive": "15m",
+            "options": {
+                "temperature": 0.0,
+                "num_ctx": self.num_ctx,
+            },
+        }
+        resp = client.post(f"{self.base_url}/api/chat", json=payload)
+        resp.raise_for_status()
+        return resp.json()["message"]["content"].strip()
+
+    def _extract_pdfs_to_text_sync(self, user_prompt: str, pdf_paths: list[str]) -> str:
+        """Technical adapter: converts PDFs into ordered page text (using OCR for pages with images)."""
         text_blocks: list[str] = [user_prompt]
-        page_images: list[str] = []
 
-        for pdf_str in pdf_paths:
-            pdf_path = Path(pdf_str)
-            if not pdf_path.exists():
-                raise FileNotFoundError(f"PDF file not found: {pdf_path}")
+        with httpx.Client(timeout=540.0) as client:
+            for pdf_str in pdf_paths:
+                pdf_path = Path(pdf_str)
+                if not pdf_path.exists():
+                    raise FileNotFoundError(f"PDF file not found: {pdf_path}")
 
-            extracted_pages: list[str] = []
-            with pymupdf.open(pdf_path) as doc:
-                for page_num, page in enumerate(doc, start=1):
-                    text = page.get_text("text").strip()
-                    has_images = len(page.get_images(full=True)) > 0
+                extracted_pages: list[str] = []
+                with pymupdf.open(pdf_path) as doc:
+                    for page_num, page in enumerate(doc, start=1):
+                        text = page.get_text("text").strip()
+                        has_images = len(page.get_images(full=True)) > 0
 
-                    if text:
-                        extracted_pages.append(f"[Page {page_num} text]:\n{text}")
+                        if has_images or len(text) < 20:
+                            pix = page.get_pixmap(dpi=150)
+                            img_b64 = base64.b64encode(pix.tobytes("png")).decode("utf-8")
+                            page_content = self._ocr_page_sync(client, img_b64)
+                        else:
+                            page_content = text
 
-                    if has_images or len(text) < 20:
-                        pix = page.get_pixmap(dpi=180)
-                        page_images.append(base64.b64encode(pix.tobytes("png")).decode("utf-8"))
+                        extracted_pages.append(f"[Page {page_num}]:\n{page_content}")
 
-            text_blocks.append(f"--- Attached PDF: {pdf_path.name} ---\n" + "\n\n".join(extracted_pages))
+                text_blocks.append(f"--- Attached PDF: {pdf_path.name} ---\n" + "\n\n".join(extracted_pages))
 
-        msg: dict[str, Any] = {"role": "user", "content": "\n\n".join(text_blocks)}
-        if page_images:
-            msg["images"] = page_images
-        return msg
+        return "\n\n".join(text_blocks)
 
     def _call_ollama_sync(
         self,
@@ -140,6 +165,7 @@ class OllamaLLMProvider(BaseLLMProvider):
             "options": {
                 "temperature": temperature,
                 "num_ctx": self.num_ctx,
+                "num_predict": 4096,
             },
         }
         if response_schema is not None:
@@ -159,19 +185,19 @@ class OllamaLLMProvider(BaseLLMProvider):
         temperature: float = 0.0,
     ) -> str:
         if pdf_paths:
-            user_msg = await asyncio.to_thread(self._attach_pdfs_to_prompt, user_prompt, pdf_paths)
+            full_prompt = await asyncio.to_thread(self._extract_pdfs_to_text_sync, user_prompt, pdf_paths)
         else:
-            user_msg = {"role": "user", "content": user_prompt}
+            full_prompt = user_prompt
 
         messages = [
             {"role": "system", "content": system_prompt},
-            user_msg,
+            {"role": "user", "content": full_prompt},
         ]
         return await asyncio.to_thread(
             self._call_ollama_sync,
             messages,
             response_schema,
-            temperature
+            temperature,
         )
 
 
