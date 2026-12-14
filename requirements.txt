@@ -1,0 +1,5 @@
+spade
+google-genai
+dotenv
+pymupdf 
+httpx

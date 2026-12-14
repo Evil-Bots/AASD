@@ -1,0 +1,9 @@
+venv/
+server.db
+server.db-shm
+server.db-wal
+__pycache__/
+agents/__pycache__/
+results/
+.vscode/
+.env
