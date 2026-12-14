@@ -3,6 +3,13 @@
 ```bash
 pip install -r requirements.txt
 ```
+Jeśli chcesz używać modelu Gemini, musisz ustawić zmienną środowiskową `GENAI_API_KEY` na swój klucz API Gemini. Możesz to zrobiuć ustawiając ją w .env lub za pomocą PowerShell:
+```powershell
+$env:GENAI_API_KEY = "your_api_key_here"
+```
+Istnieją inne zmienne konfiguracyjne, określone w pliku config.py.
+
+
 ## Uruchomienie
 W jednym terminalu uruchom serwer spade:
 ```bash

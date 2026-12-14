@@ -60,7 +60,11 @@ class ExtractorAgent(Agent):
         "4. Clean up broken line breaks and redundant formatting artifacts, while preserving the exact meaning and formulas.\n"
         "5. LANGUAGE PRESERVATION: Keep all extracted questions, options, and answers strictly in their original "
         "language (e.g., Polish or English). Do NOT translate the extracted content.\n"
-        "6. In 'source_file', put the exact PDF filename from which the question was extracted."
+        "6. In 'source_file', put the exact PDF filename from which the question was extracted.\n"
+        "7. CROSS-PAGE CONTINUATION (NO EMPTY QUESTIONS): Never output an empty question or a standalone question "
+        "header/number (e.g., 'Pyt. 5 (1.5p)') as a separate item. If a question looks empty, incomplete, or lacks its "
+        "body, options, or answer at the end of a page, check the top of the next page and merge them into a single "
+        "complete question (preserving the points from the header)."
     )
 
     def __init__(self, jid: str, password: str):
