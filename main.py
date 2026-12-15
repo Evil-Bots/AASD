@@ -7,6 +7,7 @@ import spade
 from config import config
 from agents.extractor import ExtractorAgent
 from agents.orchestrator import OrchestratorAgent
+from agents.analyst import AnalystAgent
 
 
 def collect_pdf_files(args: list[str]) -> list[Path]:
@@ -43,6 +44,7 @@ async def main():
     output_json_path = results_dir / f"questions_{timestamp}.json"
 
     extractor = ExtractorAgent(jid=config.EXTRACTOR_JID, password=config.AGENT_PASSWORD)
+    analyst = AnalystAgent(jid=config.ANALYST_JID, password=config.AGENT_PASSWORD)
     orchestrator = OrchestratorAgent(
         jid=config.ORCHESTRATOR_JID,
         password=config.AGENT_PASSWORD,
@@ -51,12 +53,14 @@ async def main():
     )
 
     await extractor.start(auto_register=True)
+    await analyst.start(auto_register=True)
     await orchestrator.start(auto_register=True)
 
     while orchestrator.is_alive():
         await asyncio.sleep(0.5)
 
     await extractor.stop()
+    await analyst.stop()
 
 
 if __name__ == "__main__":

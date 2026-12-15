@@ -1,4 +1,6 @@
 spade
+pyjabber<=0.2.3
+slixmpp<1.9.0
 google-genai
 dotenv
 pymupdf 
