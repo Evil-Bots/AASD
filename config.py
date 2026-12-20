@@ -11,10 +11,11 @@ class SystemConfig:
     ORCHESTRATOR_JID: str = "orchestrator@localhost"
     EXTRACTOR_JID: str = "extractor@localhost"
     ANALYST_JID: str = "analyst@localhost"
+    QUESTION_CREATOR_JID: str = "question_creator@localhost"
     AGENT_PASSWORD: str = "evilbots123"
 
     # LLM
-    LLM_PROVIDER: str = os.getenv("LLM_PROVIDER", "ollama")  # Options: "ollama", "gemini"
+    LLM_PROVIDER: str = os.getenv("LLM_PROVIDER", "gemini")  # Options: "ollama", "gemini"
     GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")
     GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
     OLLAMA_MODEL: str = os.getenv("OLLAMA_MODEL", "qwen2.5vl:7b")

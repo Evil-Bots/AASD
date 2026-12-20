@@ -7,17 +7,36 @@ from spade.message import Message
 
 from config import config
 
+DEFAULT_PREFERENCES: dict[str, Any] = {
+    # ANALYST
+    "order_topics": True,
+    "ordering_criteria": "from foundational concepts to advanced mechanisms",
+    # QUESTION_CREATOR
+    "task_types": ["flashcard", "closed", "open", "calculation"],
+    "max_tasks_per_topic": 10,
+}
+
 
 class OrchestratorAgent(Agent):
-    def __init__(self, jid: str, password: str, pdf_paths: list[str], output_json_path: str):
+    def __init__(
+        self,
+        jid: str,
+        password: str,
+        pdf_paths: list[str],
+        output_json_path: str,
+        preferences: dict[str, Any] | None = None,
+    ):
         super().__init__(jid, password, verify_security=False)
         self.pdf_paths = pdf_paths
         self.output_json_path = output_json_path
+        self.preferences: dict[str, Any] = {**DEFAULT_PREFERENCES, **(preferences or {})}
         self.pipeline_state: dict[str, Any] = {
             "stage": "INIT",
             "processed_files": [],
         }
         self.extracted_file_path: str | None = None
+        self.grouped_file_path: str | None = None
+        self.tasks_file_path: str | None = None
 
     class PipelineBehaviour(OneShotBehaviour):
         async def run(self):
@@ -49,10 +68,7 @@ class OrchestratorAgent(Agent):
             analysis_result = await self.run_analysis_stage(
                 verified_questions_path=str(extracted_path),
                 output_groups_path=str(grouped_output_path),
-                preferences={
-                    "order_topics": True,
-                    "ordering_criteria": "from foundational concepts to advanced mechanisms",
-                },
+                preferences=self.agent.preferences,
             )
             if not analysis_result:
                 print("[ORCHESTRATOR] Error: Failed to obtain grouped topics from the Analyst.")
@@ -66,6 +82,33 @@ class OrchestratorAgent(Agent):
             print(
                 f"[ORCHESTRATOR] Topic grouping complete ({analysis_result['total_topics']} topics). "
                 f"File ready at: {self.agent.grouped_file_path}"
+            )
+
+            # --- Task Creation (QUESTION_CREATOR) ---
+            tasks_output_path = extracted_path.with_name(f"tasks_{extracted_path.name}")
+
+            create_result = await self.run_create_stage(
+                grouped_questions_path=self.agent.grouped_file_path,
+                output_tasks_path=str(tasks_output_path),
+                preferences=self.agent.preferences,
+            )
+            if not create_result:
+                print("[ORCHESTRATOR] Error: Failed to obtain tasks from the Question Creator.")
+                await self.agent.stop()
+                return
+
+            if create_result.get("count", 0) == 0:
+                print("[ORCHESTRATOR] Warning: Question Creator returned 0 tasks. Stopping pipeline.")
+                await self.agent.stop()
+                return
+
+            self.agent.tasks_file_path = create_result["file_path"]
+            self.agent.pipeline_state["tasks_count"] = create_result["count"]
+            self.agent.pipeline_state["stage"] = "TASKS_SAVED"
+
+            print(
+                f"[ORCHESTRATOR] Task creation complete ({create_result['count']} tasks). "
+                f"File ready at: {self.agent.tasks_file_path}"
             )
 
             await self.agent.stop()
@@ -137,6 +180,43 @@ class OrchestratorAgent(Agent):
                 return data
 
             print("[ORCHESTRATOR] Timeout: No response from the Analyst.")
+            return None
+
+        async def run_create_stage(
+            self,
+            grouped_questions_path: str,
+            output_tasks_path: str,
+            preferences: dict[str, Any] | None = None,
+        ) -> dict[str, Any] | None:
+            self.agent.pipeline_state["stage"] = "CREATE_TASKS"
+
+            msg = Message(to=config.QUESTION_CREATOR_JID)
+            msg.set_metadata("performative", "query")
+            msg.set_metadata("protocol", "CreationRequest")
+            msg.set_metadata("language", "Format .json")
+            msg.set_metadata("ontology", "Create flashcards, closed, open and calculation tasks from grouped verified questions")
+            msg.body = json.dumps(
+                {
+                    "input_path": grouped_questions_path,
+                    "output_path": output_tasks_path,
+                    "preferences": preferences or {},
+                },
+                ensure_ascii=False,
+            )
+
+            print(f"[ORCHESTRATOR] Sending CreationRequest -> {config.QUESTION_CREATOR_JID}")
+            await self.send(msg)
+
+            reply = await self.receive(timeout=900)
+            if reply and reply.get_metadata("protocol") == "ReturnTasks":
+                data = json.loads(reply.body)
+                if reply.get_metadata("performative") == "failure" or "error" in data:
+                    print(f"[ORCHESTRATOR] Question Creator reported an error: {data.get('error', data)}")
+                    return None
+                print(f"[ORCHESTRATOR] Received ReturnTasks from {reply.sender}: {data}")
+                return data
+
+            print("[ORCHESTRATOR] Timeout: No response from the Question Creator.")
             return None
 
     async def setup(self):
