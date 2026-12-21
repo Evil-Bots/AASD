@@ -80,45 +80,63 @@ class QuestionCreatorAgent(Agent):
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
             out_file = Path("results") / f"tasks_{timestamp}.json"
         return input_path, out_file, preferences
-
+    
     @staticmethod
     def _load_groups(input_path: str) -> list[dict[str, Any]]:
-        """Expected format from ANALYST: {'topic_groups': [{'topic', 'order', 'questions': [...]}]}.
-        For compatibility, a flat list {'questions': [...]} is placed into a single 'General' group."""
+        """Loads topic groups produced by ANALYST in the canonical 'topicGroups' format."""
         data = json.loads(Path(input_path).read_text(encoding="utf-8"))
 
-        # ANALYST format: {'topicGroups': [{'topic_label', 'questions', ...}], 'topicOrder': [labels] | None}
-        if "topicGroups" in data:
-            groups = [{"topic": g["topic_label"], "questions": g["questions"]} for g in data["topicGroups"]]
-            topic_order = data.get("topicOrder")
-            if topic_order:
-                rank = {label: i for i, label in enumerate(topic_order)}
-                groups.sort(key=lambda g: rank.get(g["topic"], len(rank)))
-            return groups
+        if "topicGroups" not in data or not isinstance(data["topicGroups"], list):
+            raise ValueError(
+                f"Expected 'topicGroups' list in ANALYST output ({input_path})."
+            )
 
-        if "topic_groups" in data:
-            groups = data["topic_groups"]
-            return sorted(groups, key=lambda g: g.get("order", 0))
+        groups = [
+            {"topic": g["topic_label"], "questions": g["questions"]}
+            for g in data["topicGroups"]
+        ]
 
-        return [{"topic": "General", "questions": data.get("questions", [])}]
+        topic_order = data.get("topicOrder")
+        if topic_order:
+            rank = {label: i for i, label in enumerate(topic_order)}
+            groups.sort(key=lambda g: rank.get(g["topic"], len(rank)))
+
+        return groups
 
     @staticmethod
-    def _make_flashcards(topic: str, questions: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    def _resolve_answer_with_options(answer: str, options: list[str] | None) -> str:
+        answer = answer.strip()
+        if not options:
+            return answer
+
+        prefix = f"{answer.upper()}) "
+        for opt in options:
+            opt_clean = opt.strip()
+            if opt_clean.upper().startswith(prefix) or opt_clean.upper() == answer.upper():
+                return opt_clean
+        return answer
+
+    @classmethod
+    def _make_flashcards(cls, topic: str, questions: list[dict[str, Any]]) -> list[dict[str, Any]]:
         cards = []
         for q in questions:
-            if not q.get("answer"):
+            raw_answer = q.get("answer")
+            if not raw_answer:
                 continue
-            back = q["answer"]
+
+            options = q.get("options") or None
+            resolved_answer = cls._resolve_answer_with_options(str(raw_answer), options)
+
             cards.append(
                 {
                     "task_type": "flashcard",
                     "topic": topic,
                     "question": q["question"],
-                    "options": None,
-                    "correct_answer": back,
+                    "options": options,
+                    "correct_answer": resolved_answer,
                     "explanation": None,
                     "source_question_ids": [q["id"]],
-                    "weight": float(q.get("weight", 1.0)),
+                    "weight": float(q.get("weight", q.get("points", 1.0))),
                 }
             )
         return cards
