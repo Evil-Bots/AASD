@@ -1,4 +1,7 @@
+import asyncio
 import json
+import uuid
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 from spade.agent import Agent
@@ -8,6 +11,8 @@ from spade.message import Message
 from config import config
 
 DEFAULT_PREFERENCES: dict[str, Any] = {
+    # VERIFIER (preferences.verifyAnswers, default: true)
+    "verify_answers": True,
     # ANALYST
     "order_topics": True,
     "ordering_criteria": "from foundational concepts to advanced mechanisms",
@@ -25,9 +30,12 @@ class OrchestratorAgent(Agent):
         pdf_paths: list[str],
         output_json_path: str,
         preferences: dict[str, Any] | None = None,
+        trusted_paths: list[str] | None = None,
     ):
         super().__init__(jid, password, verify_security=False)
         self.pdf_paths = pdf_paths
+        self.trusted_paths: list[str] = trusted_paths or []
+        self.job_id = uuid.uuid4().hex[:12]  # FIPA :conversation-id of this job
         self.output_json_path = output_json_path
         self.preferences: dict[str, Any] = {**DEFAULT_PREFERENCES, **(preferences or {})}
         self.pipeline_state: dict[str, Any] = {
@@ -35,6 +43,8 @@ class OrchestratorAgent(Agent):
             "processed_files": [],
         }
         self.extracted_file_path: str | None = None
+        self.unique_file_path: str | None = None
+        self.verified_file_path: str | None = None
         self.grouped_file_path: str | None = None
         self.tasks_file_path: str | None = None
 
@@ -61,12 +71,48 @@ class OrchestratorAgent(Agent):
 
             print(f"[ORCHESTRATOR] Extraction complete ({extract_result['count']} questions). " f"File ready at: {self.agent.extracted_file_path}")
 
-            # --- Stage 2: Semantic Topic Analysis (ANALYST) ---
             extracted_path = Path(self.agent.extracted_file_path)
+
+            # --- Deduplication (DEDUPLICATOR) ---
+            dedup_result = await self.run_dedup_stage(
+                questions_path=str(extracted_path),
+                question_count=extract_result["count"],
+                output_path=str(extracted_path.with_name(f"unique_{extracted_path.name}")),
+            )
+            if not dedup_result:
+                print("[ORCHESTRATOR] Error: Failed to obtain uniqueQuestions from the Deduplicator.")
+                await self.agent.stop()
+                return
+
+            self.agent.unique_file_path = dedup_result["file_path"]
+            self.agent.pipeline_state["unique_count"] = dedup_result["count"]
+            self.agent.pipeline_state["stage"] = "DEDUPLICATED"
+            study_questions_path = self.agent.unique_file_path
+
+            # --- [Verification] (VERIFIER), only if preferences.verifyAnswers = true ---
+            if self.agent.preferences.get("verify_answers", True):
+                verify_result = await self.run_verify_stage(
+                    questions_path=self.agent.unique_file_path,
+                    question_count=dedup_result["count"],
+                    output_path=str(extracted_path.with_name(f"verified_{extracted_path.name}")),
+                )
+                if not verify_result:
+                    print("[ORCHESTRATOR] Error: Failed to obtain verifiedQuestions from the Verifier.")
+                    await self.agent.stop()
+                    return
+
+                self.agent.verified_file_path = verify_result["file_path"]
+                self.agent.pipeline_state["verdicts"] = verify_result.get("verdicts")
+                self.agent.pipeline_state["stage"] = "VERIFIED"
+                study_questions_path = self.agent.verified_file_path
+            else:
+                print("[ORCHESTRATOR] verifyAnswers = false: skipping verification (conflicts stay marked).")
+
+            # --- Semantic Topic Analysis (ANALYST) on studyQuestions ---
             grouped_output_path = extracted_path.with_name(f"grouped_{extracted_path.name}")
 
             analysis_result = await self.run_analysis_stage(
-                verified_questions_path=str(extracted_path),
+                verified_questions_path=study_questions_path,
                 output_groups_path=str(grouped_output_path),
                 preferences=self.agent.preferences,
             )
@@ -144,6 +190,85 @@ class OrchestratorAgent(Agent):
 
             print("[ORCHESTRATOR] Timeout: No response from the Extractor.")
             return None
+
+        async def run_fipa_request(
+            self,
+            receiver: str,
+            protocol: str,
+            reply_protocol: str,
+            content: dict[str, Any],
+            timeout_sec: float,
+        ) -> dict[str, Any] | None:
+            """FIPA-Request: request -> agree/refuse -> inform/failure. A failed stage is retried at most once."""
+            for attempt in (1, 2):
+                msg_id = f"{self.agent.job_id}-{protocol}-{attempt}"
+                msg = Message(to=receiver)
+                msg.thread = self.agent.job_id
+                msg.set_metadata("performative", "request")
+                msg.set_metadata("protocol", protocol)
+                msg.set_metadata("language", "JSON")
+                msg.set_metadata("ontology", "evilbots-study")
+                msg.set_metadata("reply-with", msg_id)
+                msg.set_metadata("reply-by", (datetime.now() + timedelta(seconds=timeout_sec)).isoformat(timespec="seconds"))
+                msg.body = json.dumps(content, ensure_ascii=False)
+
+                print(f"[ORCHESTRATOR] Sending {protocol} (attempt {attempt}/2) -> {receiver}")
+                await self.send(msg)
+
+                result = await self.await_fipa_result(msg_id, reply_protocol, timeout_sec)
+                if result is not None:
+                    return result
+            return None
+
+        async def await_fipa_result(self, msg_id: str, reply_protocol: str, timeout_sec: float) -> dict[str, Any] | None:
+            loop = asyncio.get_running_loop()
+            deadline = loop.time() + timeout_sec
+            while (remaining := deadline - loop.time()) > 0:
+                reply = await self.receive(timeout=remaining)
+                if reply is None:
+                    break
+                if reply.get_metadata("protocol") != reply_protocol or reply.get_metadata("in-reply-to") != msg_id:
+                    print(f"[ORCHESTRATOR] Ignoring unrelated message from {reply.sender} ({reply.get_metadata('protocol')}).")
+                    continue
+
+                performative = reply.get_metadata("performative")
+                data = json.loads(reply.body or "{}")
+                if performative == "agree":
+                    print(f"[ORCHESTRATOR] {reply.sender} agreed to {data.get('action')}.")
+                    continue
+                if performative == "inform":
+                    print(f"[ORCHESTRATOR] Received {reply_protocol} from {reply.sender}: {data}")
+                    return data
+                print(f"[ORCHESTRATOR] {reply.sender} replied {performative}: {data.get('reason')} - {data.get('details')}")
+                return None
+
+            print(f"[ORCHESTRATOR] Timeout: no {reply_protocol} before reply-by.")
+            return None
+
+        async def run_dedup_stage(self, questions_path: str, question_count: int, output_path: str) -> dict[str, Any] | None:
+            self.agent.pipeline_state["stage"] = "DEDUPLICATE"
+            return await self.run_fipa_request(
+                receiver=config.DEDUPLICATOR_JID,
+                protocol="DeduplicationRequest",
+                reply_protocol="ReturnDeduplicated",
+                content={"action": "deduplicate", "questions_path": questions_path, "output_path": output_path},
+                timeout_sec=120 + 60 * (question_count // 100),  # reply-by: now + 2 min (+1 min per 100 embeddings)
+            )
+
+        async def run_verify_stage(self, questions_path: str, question_count: int, output_path: str) -> dict[str, Any] | None:
+            self.agent.pipeline_state["stage"] = "VERIFY"
+            return await self.run_fipa_request(
+                receiver=config.VERIFIER_JID,
+                protocol="VerificationRequest",
+                reply_protocol="ReturnVerified",
+                content={
+                    "action": "verify-answers",
+                    "questions_path": questions_path,
+                    "trusted_sources": self.agent.trusted_paths,
+                    "output_path": output_path,
+                },
+                timeout_sec=max(120, 20 * question_count),  # reply-by: now + 20 s x number of questions
+            )
 
         async def run_analysis_stage(
             self,
