@@ -1,5 +1,7 @@
 import asyncio
 import base64
+import re
+import time
 from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Any
@@ -7,7 +9,7 @@ from typing import Any
 import httpx
 import pymupdf
 from google import genai
-from google.genai import types
+from google.genai import errors, types
 from pydantic import BaseModel
 
 from config import config
@@ -28,13 +30,43 @@ class BaseLLMProvider(ABC):
         """Sends a request to the model and returns the raw text (or JSON) response."""
         pass
 
+    @abstractmethod
+    async def embed(self, texts: list[str]) -> list[list[float]]:
+        """Returns one embedding vector per input text (used for semantic similarity)."""
+        pass
+
+
+def _call_with_retry(fn, *args, max_retries: int = 6):
+    """Retries Gemini calls on rate limits (429) and temporary overload (503), waiting as long as the API asks."""
+    for attempt in range(max_retries + 1):
+        try:
+            return fn(*args)
+        except errors.APIError as e:
+            if e.code not in (429, 503) or attempt == max_retries:
+                raise
+            match = re.search(r"retry in ([\d.]+)\s*s", str(e))
+            delay = min(float(match.group(1)) + 1 if match else 10 * (attempt + 1), 65)
+            print(f"[LLM] Gemini {e.code} ({'rate limit' if e.code == 429 else 'overloaded'}), retrying in {delay:.0f}s...")
+            time.sleep(delay)
+
 
 class GeminiLLMProvider(BaseLLMProvider):
-    def __init__(self, api_key: str, model_name: str):
+    EMBED_BATCH_SIZE = 100
+    MIME_TYPES = {
+        ".pdf": "application/pdf",
+        ".png": "image/png",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".webp": "image/webp",
+        ".txt": "text/plain",
+    }
+
+    def __init__(self, api_key: str, model_name: str, embedding_model: str):
         if not api_key:
             raise ValueError("GEMINI_API_KEY is missing!")
         self.client = genai.Client(api_key=api_key)
         self.model_name = model_name
+        self.embedding_model = embedding_model
 
     def _call_gemini_sync(self, system_prompt: str, contents: list[Any], response_schema: type[BaseModel] | None, temperature: float) -> str:
         config_kwargs: dict[str, Any] = {
@@ -45,10 +77,12 @@ class GeminiLLMProvider(BaseLLMProvider):
             config_kwargs["response_mime_type"] = "application/json"
             config_kwargs["response_schema"] = response_schema
 
-        response = self.client.models.generate_content(
-            model=self.model_name,
-            contents=contents,
-            config=types.GenerateContentConfig(**config_kwargs),
+        response = _call_with_retry(
+            lambda: self.client.models.generate_content(
+                model=self.model_name,
+                contents=contents,
+                config=types.GenerateContentConfig(**config_kwargs),
+            )
         )
         return response.text
 
@@ -67,11 +101,15 @@ class GeminiLLMProvider(BaseLLMProvider):
             if not pdf_path.exists():
                 raise FileNotFoundError(f"PDF file not found: {pdf_path}")
 
-            contents.append(f"--- Attached PDF: {pdf_path.name} ---")
+            mime_type = self.MIME_TYPES.get(pdf_path.suffix.lower())
+            if mime_type is None:
+                raise ValueError(f"Unsupported material format: {pdf_path.name}")
+
+            contents.append(f"--- Attached file: {pdf_path.name} ---")
             contents.append(
                 types.Part.from_bytes(
                     data=pdf_path.read_bytes(),
-                    mime_type="application/pdf",
+                    mime_type=mime_type,
                 )
             )
 
@@ -83,12 +121,32 @@ class GeminiLLMProvider(BaseLLMProvider):
             temperature,
         )
 
+    def _embed_gemini_sync(self, texts: list[str]) -> list[list[float]]:
+        vectors: list[list[float]] = []
+        for start in range(0, len(texts), self.EMBED_BATCH_SIZE):
+            batch = texts[start : start + self.EMBED_BATCH_SIZE]
+            response = _call_with_retry(
+                lambda: self.client.models.embed_content(
+                    model=self.embedding_model,
+                    contents=batch,
+                    config=types.EmbedContentConfig(task_type="SEMANTIC_SIMILARITY"),
+                )
+            )
+            vectors.extend(list(e.values) for e in response.embeddings)
+        return vectors
+
+    async def embed(self, texts: list[str]) -> list[list[float]]:
+        if not texts:
+            return []
+        return await asyncio.to_thread(self._embed_gemini_sync, texts)
+
 
 class OllamaLLMProvider(BaseLLMProvider):
-    def __init__(self, base_url: str, model_name: str, num_ctx: int):
+    def __init__(self, base_url: str, model_name: str, num_ctx: int, embedding_model: str):
         self.base_url = base_url.rstrip("/")
         self.model_name = model_name
         self.num_ctx = num_ctx
+        self.embedding_model = embedding_model
 
     def _attach_pdfs_to_prompt(self, user_prompt: str, pdf_paths: list[str]) -> dict[str, Any]:
         """Technical adapter: converts PDFs into text or page images for the Ollama API."""
@@ -170,10 +228,31 @@ class OllamaLLMProvider(BaseLLMProvider):
             temperature,
         )
 
+    def _embed_ollama_sync(self, texts: list[str]) -> list[list[float]]:
+        payload = {"model": self.embedding_model, "input": texts, "keep_alive": "15m"}
+        with httpx.Client(timeout=540.0) as client:
+            resp = client.post(f"{self.base_url}/api/embed", json=payload)
+            resp.raise_for_status()
+            return resp.json()["embeddings"]
+
+    async def embed(self, texts: list[str]) -> list[list[float]]:
+        if not texts:
+            return []
+        return await asyncio.to_thread(self._embed_ollama_sync, texts)
+
 def get_llm_provider() -> BaseLLMProvider:
     provider = config.LLM_PROVIDER.lower()
     if provider == "gemini":
-        return GeminiLLMProvider(api_key=config.GEMINI_API_KEY, model_name=config.GEMINI_MODEL)
+        return GeminiLLMProvider(
+            api_key=config.GEMINI_API_KEY,
+            model_name=config.GEMINI_MODEL,
+            embedding_model=config.GEMINI_EMBEDDING_MODEL,
+        )
     elif provider == "ollama":
-        return OllamaLLMProvider(base_url=config.OLLAMA_BASE_URL, model_name=config.OLLAMA_MODEL, num_ctx=config.OLLAMA_NUM_CTX)
+        return OllamaLLMProvider(
+            base_url=config.OLLAMA_BASE_URL,
+            model_name=config.OLLAMA_MODEL,
+            num_ctx=config.OLLAMA_NUM_CTX,
+            embedding_model=config.OLLAMA_EMBEDDING_MODEL,
+        )
     raise ValueError(f"Unsupported LLM provider: {provider}")
