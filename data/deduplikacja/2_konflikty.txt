@@ -1,0 +1,33 @@
+Notatki – pytania z poprzednich lat (część 2)
+
+1. Który performatyw FIPA-ACL oznacza odmowę wykonania żądanej akcji?
+A) refuse
+B) failure
+C) cancel
+D) not-understood
+Odp: A
+
+2. Który performatyw FIPA-ACL oznacza odmowę wykonania żądanej akcji?
+A) refuse
+B) failure
+C) cancel
+D) not-understood
+Odp: B
+
+3. Ile adresów hostów można przydzielić w podsieci z maską /28?
+Odp: 14
+
+4. Ile adresów hostów można przydzielić w podsieci z maską /28?
+Odp: 16
+
+5. W którym roku powstała organizacja FIPA?
+Odp: 1996
+
+6. W którym roku powstała organizacja FIPA?
+Odp: 1997
+
+7. Co oznacza skrót FIPA?
+Odp: Foundation for Intelligent Physical Agents
+
+8. Co oznacza skrót FIPA?
+Odp: Foundation for Intelligent Physical Agents – organizacja tworząca standardy komunikacji agentów

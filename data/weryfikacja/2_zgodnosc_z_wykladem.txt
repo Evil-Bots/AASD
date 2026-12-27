@@ -1,0 +1,22 @@
+Pytania kontrolne – SPADE i FIPA
+
+1. Który performatyw FIPA-ACL oznacza, że agent zgadza się wykonać żądaną akcję?
+A) inform
+B) agree
+C) refuse
+D) propose
+Odp: A
+
+2. Wymień trzy typy zachowań (Behaviour) dostępne w platformie SPADE.
+
+3. Jak działa zachowanie CyclicBehaviour w SPADE?
+Odp: Wykonuje metodę run() tylko jeden raz.
+
+4. Na jakim protokole warstwy transportowej działa XMPP?
+Odp: TCP
+
+5. Co to jest pamięć wirtualna?
+Odp: Technika, w której proces widzi ciągłą przestrzeń adresową, większą niż dostępna pamięć fizyczna.
+
+6. Jaki protokół służy do tłumaczenia nazw domenowych na adresy IP?
+Odp: DHCP

@@ -1,0 +1,25 @@
+Notatki – pytania z poprzednich lat (część 3)
+
+1. Który protokół warstwy transportowej jest połączeniowy?
+Odp: TCP
+
+2. Który protokół warstwy transportowej jest bezpołączeniowy?
+Odp: UDP
+
+3. Ile bitów ma adres IPv4?
+Odp: 32
+
+4. Ile bitów ma adres IPv6?
+Odp: 128
+
+5. Samochód przejechał 120 km w czasie 2 h. Oblicz jego średnią prędkość.
+Odp: 60 km/h
+
+6. Samochód przejechał 150 km w czasie 3 h. Oblicz jego średnią prędkość.
+Odp: 50 km/h
+
+7. Opisz zalety protokołu TCP.
+Odp: Niezawodne dostarczanie danych, zachowanie kolejności, kontrola przepływu i przeciążenia.
+
+8. Opisz zalety protokołu UDP.
+Odp: Mały narzut, brak nawiązywania połączenia, niskie opóźnienia – dobry do transmisji na żywo i DNS.
