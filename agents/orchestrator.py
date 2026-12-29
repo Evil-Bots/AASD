@@ -42,6 +42,32 @@ class OrchestratorAgent(Agent):
 
             print(f"[ORCHESTRATOR] Extraction complete ({extract_result['count']} questions). " f"File ready at: {self.agent.extracted_file_path}")
 
+            # --- Stage 2: Semantic Topic Analysis (ANALYST) ---
+            extracted_path = Path(self.agent.extracted_file_path)
+            grouped_output_path = extracted_path.with_name(f"grouped_{extracted_path.name}")
+
+            analysis_result = await self.run_analysis_stage(
+                verified_questions_path=str(extracted_path),
+                output_groups_path=str(grouped_output_path),
+                preferences={
+                    "order_topics": True,
+                    "ordering_criteria": "from foundational concepts to advanced mechanisms",
+                },
+            )
+            if not analysis_result:
+                print("[ORCHESTRATOR] Error: Failed to obtain grouped topics from the Analyst.")
+                await self.agent.stop()
+                return
+
+            self.agent.grouped_file_path = analysis_result["file_path"]
+            self.agent.pipeline_state["total_topics"] = analysis_result["total_topics"]
+            self.agent.pipeline_state["stage"] = "TOPICS_GROUPED"
+
+            print(
+                f"[ORCHESTRATOR] Topic grouping complete ({analysis_result['total_topics']} topics). "
+                f"File ready at: {self.agent.grouped_file_path}"
+            )
+
             await self.agent.stop()
 
         async def run_extract_stage(self) -> dict[str, Any] | None:
@@ -74,6 +100,43 @@ class OrchestratorAgent(Agent):
                 return data
 
             print("[ORCHESTRATOR] Timeout: No response from the Extractor.")
+            return None
+
+        async def run_analysis_stage(
+            self,
+            verified_questions_path: str,
+            output_groups_path: str,
+            preferences: dict[str, Any] | None = None,
+        ) -> dict[str, Any] | None:
+            self.agent.pipeline_state["stage"] = "ANALYZE_TOPICS"
+
+            msg = Message(to=config.ANALYST_JID)
+            msg.set_metadata("performative", "query")
+            msg.set_metadata("protocol", "AnalysisRequest")
+            msg.set_metadata("language", "Format .json")
+            msg.set_metadata("ontology", "Group verified questions by topic and optionally order them")
+            msg.body = json.dumps(
+                {
+                    "verified_questions_path": verified_questions_path,
+                    "output_path": output_groups_path,
+                    "preferences": preferences or {},
+                },
+                ensure_ascii=False,
+            )
+
+            print(f"[ORCHESTRATOR] Sending AnalysisRequest -> {config.ANALYST_JID}")
+            await self.send(msg)
+
+            reply = await self.receive(timeout=600)
+            if reply and reply.get_metadata("protocol") == "ReturnGroups":
+                data = json.loads(reply.body)
+                if reply.get_metadata("performative") == "failure" or "error" in data:
+                    print(f"[ORCHESTRATOR] Analyst reported an error: {data.get('error', data)}")
+                    return None
+                print(f"[ORCHESTRATOR] Received ReturnGroups from {reply.sender}: {data}")
+                return data
+
+            print("[ORCHESTRATOR] Timeout: No response from the Analyst.")
             return None
 
     async def setup(self):
