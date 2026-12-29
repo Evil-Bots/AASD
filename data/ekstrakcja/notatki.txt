@@ -1,0 +1,14 @@
+Notatki do egzaminu
+
+1. Która warstwa modelu OSI odpowiada za routing?
+a) fizyczna
+b) łącza danych
+c) sieciowa
+d) transportowa
+Odp: c
+
+2. (1,5 pkt) Czym jest środowisko agenta?
+Odp: Wszystko, co agent może postrzegać za pomocą sensorów i na co może oddziaływać za pomocą efektorów.
+
+3. Wymień dwa przykładowe języki komunikacji agentów.
+Odp: FIPA-ACL, KQML

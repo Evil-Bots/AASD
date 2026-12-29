@@ -1,0 +1,41 @@
+Notatki – pytania z poprzednich lat (część 1)
+
+1. Czym jest agent autonomiczny?
+Odp: Agent autonomiczny to program, który samodzielnie podejmuje decyzje i działa bez bezpośredniej kontroli człowieka.
+
+2. Czym jest agnet autonomiczy?
+Odp: Agent autonomiczny to program, który samodzielnie podejmuje decyzje i działa bez bezpośredniej kontroli człowieka.
+
+3. Co to jest system wieloagentowy?
+Odp: System złożony z wielu współdziałających agentów, które razem rozwiązują problem przekraczający możliwości pojedynczego agenta.
+
+4. Czym jest system wieloagentowy?
+Odp: System złożony z wielu współdziałających agentów, które razem rozwiązują problem przekraczający możliwości pojedynczego agenta.
+
+5. Który z protokołów działa w warstwie transportowej modelu TCP/IP?
+A) HTTP
+B) UDP
+C) IP
+D) FTP
+Odp: B
+
+6. Który z protokołów działa w warstwie transportowej modelu TCP/IP?
+A) IP
+B) FTP
+C) HTTP
+D) UDP
+Odp: D
+
+7. Co oznacza skrót MAS?
+Odp: Multi-Agent System (system wieloagentowy)
+
+8. Co oznacza skrót MAS?
+
+9. (2 pkt) Na czym polega protokół Contract Net?
+Odp: Inicjator rozsyła zaproszenie do składania ofert (cfp), agenci odpowiadają ofertami (propose), a inicjator wybiera najlepszą ofertę i przydziela zadanie.
+
+Pyt. 10 [1 pkt] Na czym polega protokół Contract Net?
+Odp: Inicjator rozsyła zaproszenie do składania ofert (cfp), agenci odpowiadają ofertami (propose), a inicjator wybiera najlepszą ofertę i przydziela zadanie.
+
+Zadanie 11 (3p) Na czym polega protokół Contract Net?
+Odp: Inicjator rozsyła zaproszenie do składania ofert (cfp), agenci odpowiadają ofertami (propose), a inicjator wybiera najlepszą ofertę i przydziela zadanie.

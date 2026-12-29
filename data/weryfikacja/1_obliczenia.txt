@@ -1,0 +1,26 @@
+Zadania obliczeniowe – zestaw powtórkowy
+
+1. Droga to 50 m pokonana w czasie 5 s. Ruch jednostajny. Oblicz prędkość.
+Odp: 12 m/s
+
+2. Plik o rozmiarze 50 MB jest przesyłany łączem o przepustowości 100 Mb/s. Ile sekund trwa przesyłanie (pomijając narzut protokołów)?
+Odp: 4 s
+
+3. Ile bajtów ma terabajt?
+Odp: 1 000 000 000 000
+
+4. Agent co 5 sekund wysyła komunikat inform do agenta nadzorującego. Ile komunikatów wyśle w ciągu 2 minut?
+Odp: 24
+
+5. Ile adresów hostów można przydzielić w sieci z maską /26?
+A) 62
+B) 64
+C) 30
+D) 126
+Odp: B
+
+6. W którym roku opublikowano specyfikację protokołu TCP (RFC 793)?
+Odp: 1981
+
+7. Ciało spada swobodnie z wysokości 20 m (g = 10 m/s²). Ile trwa spadek?
+Odp: 4 s

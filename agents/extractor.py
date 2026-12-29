@@ -47,8 +47,9 @@ class ExtractionOutput(BaseModel):
 class ExtractorAgent(Agent):
     EXTRACTION_PROMPT = (
         "You are the EXTRACTOR module in an educational multi-agent system. "
-        "Carefully analyze all pages of the attached PDF documents — BOTH the selectable text "
-        "AND every attached page image/screenshot (perform complete, accurate OCR on all screenshots). "
+        "Carefully analyze all pages of the attached materials (PDF documents, images/screenshots/scans or text "
+        "notes) — BOTH the selectable text AND every page image/screenshot (perform complete, accurate OCR on all "
+        "screenshots and scans). "
         "If a question starts on one page and continues on the next page, merge both parts into one complete question.\n\n"
         "Extraction rules:\n"
         "1. Extract every question or exam topic along with its assigned answer (if no answer is present, set '').\n"
@@ -60,7 +61,7 @@ class ExtractorAgent(Agent):
         "4. Clean up broken line breaks and redundant formatting artifacts, while preserving the exact meaning and formulas.\n"
         "5. LANGUAGE PRESERVATION: Keep all extracted questions, options, and answers strictly in their original "
         "language (e.g., Polish or English). Do NOT translate the extracted content.\n"
-        "6. In 'source_file', put the exact PDF filename from which the question was extracted.\n"
+        "6. In 'source_file', put the exact filename from which the question was extracted.\n"
         "7. CROSS-PAGE CONTINUATION (NO EMPTY QUESTIONS): Never output an empty question or a standalone question "
         "header/number (e.g., 'Pyt. 5 (1.5p)') as a separate item. If a question looks empty, incomplete, or lacks its "
         "body, options, or answer at the end of a page, check the top of the next page and merge them into a single "

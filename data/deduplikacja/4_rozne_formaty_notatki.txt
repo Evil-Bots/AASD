@@ -1,0 +1,7 @@
+Notatki z konsultacji
+
+1. Czym różni się komunikat inform od komunikatu request w FIPA-ACL?
+Odp: Inform przekazuje informację, którą nadawca uważa za prawdziwą, a request jest prośbą o wykonanie akcji przez odbiorcę.
+
+2. Ile warstw ma model OSI?
+Odp: 7
